@@ -20,7 +20,7 @@
     font-family:"Baloo 2","Segoe UI",Roboto,Arial,sans-serif}
   #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
     background:radial-gradient(ellipse at center,#3a2414 0%,#140b06 100%)}
-  canvas{display:block;box-shadow:0 10px 40px rgba(0,0,0,.6);cursor:default}
+  canvas{display:block;flex:none;box-shadow:0 10px 40px rgba(0,0,0,.6);cursor:default}
   #rotate{display:none;position:fixed;inset:0;z-index:10;background:linear-gradient(160deg,#ff8a3d,#c2411c);
     color:#fff;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
   #rotate .phone{width:70px;height:120px;border:6px solid #fff;border-radius:14px;position:relative;
@@ -29,8 +29,6 @@
   #rotate h2{margin:0 0 8px;font-size:26px;font-weight:800}
   #rotate p{margin:0;font-size:17px;opacity:.95;max-width:320px}
   @keyframes rot{0%,20%{transform:rotate(0)}50%,80%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
-  @media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
-  @media (orientation:portrait) and (max-width:760px){#rotate{display:flex}}
 </style>
 </head>
 <body>
@@ -65,17 +63,22 @@ const W = 1600, H = 900;
 const FONT = '"Baloo 2","Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC","Segoe UI",Roboto,Arial,sans-serif';
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
-let dpr = 1, viewScale = 1, VW = 1600, OFFX = 0;
+let dpr = 1, viewScale = 1, VW = 1600, OFFX = 0, ROT = false;
+let ROTDEG = 90; try { ROTDEG = +(localStorage.getItem('bmc_rot') || 90); } catch (e) { }
 
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const vw = window.innerWidth, vh = window.innerHeight;
+  const iw = window.innerWidth, ih = window.innerHeight;
+  // điện thoại đang dọc (kể cả khi khóa xoay) → tự xoay game 90° để cầm ngang chơi được ngay
+  ROT = ih > iw && (iw < 900 || (window.matchMedia && matchMedia('(pointer:coarse)').matches));
+  const vw = ROT ? ih : iw, vh = ROT ? iw : ih;
   // màn hình rộng hơn 16:9 (điện thoại) → mở rộng khung cho kín màn hình, nội dung chính nằm giữa có lề
   VW = clamp(H * vw / vh, W, 2400); OFFX = (VW - W) / 2;
   viewScale = Math.min(vw / VW, vh / H);
   const cw = Math.floor(VW * viewScale), ch = Math.floor(H * viewScale);
   cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  cv.style.transform = ROT ? `rotate(${ROTDEG}deg)` : '';
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
@@ -1252,6 +1255,7 @@ function iconBtn(id, x, y, r, draw, cb) {
   draw(x, y); G.btns.push({ id, x: x - r, y: y - r, w: r * 2, h: r * 2, cb });
 }
 function drawTopIcons() {
+  if (ROT) iconBtn('flip', 996, 40, 26, (x, y) => { txt('⟲', x, y + 2, { size: 30, color: '#8a4a1c', weight: 800 }); }, () => { ROTDEG = ROTDEG === 90 ? -90 : 90; try { localStorage.setItem('bmc_rot', ROTDEG); } catch (e) { } resize(); });
   if ((G.scene === 'counter' || G.scene === 'kitchen') && !G.paused) iconBtn('pause', 1050, 40, 26, (x, y) => { ctx.fillStyle = '#8a4a1c'; rrect(x - 10, y - 11, 7, 22, 2); ctx.fill(); rrect(x + 3, y - 11, 7, 22, 2); ctx.fill(); }, () => { G.paused = true; SFX.click(); SFX.sizzle(0); });
   const NXT = { vi: 'en', en: 'zh', zh: 'vi' }, LBL = { vi: 'EN', en: '中', zh: 'VI' };
   iconBtn('lang', 1104, 40, 26, (x, y) => { txt(LBL[LANG], x, y + 1, { size: 20, color: '#8a4a1c', weight: 800 }); }, () => { setLang(NXT[LANG]); applyLangDOM(); SFX.click(); });
@@ -1484,7 +1488,7 @@ function update(dt) {
   updateFx(dt);
   if (G.fade) {
     G.fade.t += dt;
-    if (!G.fade.done && G.fade.t >= G.fade.dur) { G.fade.done = true; G.fade.cb && G.fade.cb(); }
+    if (!G.fade.done && G.fade.t >= G.fade.dur) { G.fade.done = true; try { G.fade.cb && G.fade.cb(); } catch (e) { reportErr(e); } }
     if (G.fade.t >= G.fade.dur * 2) G.fade = null;
   }
   if (G.banner) { G.banner.t += dt; if (G.banner.t > 2.2) G.banner = null; }
@@ -1837,7 +1841,11 @@ function draw() {
 }
 
 /* ---------------- nhập liệu (chuột + cảm ứng) ---------------- */
-function toLogic(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * VW - OFFX, y: (e.clientY - r.top) / r.height * H }; }
+function toLogic(e) {
+  const r = cv.getBoundingClientRect();
+  if (ROT && ROTDEG === 90) return { x: (e.clientY - r.top) / r.height * VW - OFFX, y: (r.right - e.clientX) / r.width * H };
+  if (ROT) return { x: (r.bottom - e.clientY) / r.height * VW - OFFX, y: (e.clientX - r.left) / r.width * H };
+  return { x: (e.clientX - r.left) / r.width * VW - OFFX, y: (e.clientY - r.top) / r.height * H }; }
 function hitKitchen(pt) {
   const p = G.pan;
   for (const tr of TRAYS) if (inRect(pt, tr)) return { kind: 'ing', key: tr.key };
@@ -1944,11 +1952,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { SFX
 
 /* ---------------- vòng lặp ---------------- */
 let last = 0;
+let lastErr = null, errT = 0;
 function frame(ts) {
+  requestAnimationFrame(frame); // luôn hẹn khung hình kế tiếp trước, để một lỗi không làm đứng game
   const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
-  update(dt); draw();
-  requestAnimationFrame(frame);
+  try { update(dt); } catch (e) { reportErr(e); if (G.fade && G.fade.t > G.fade.dur * 2 + 1) G.fade = null; }
+  try { draw(); } catch (e) { reportErr(e); try { ctx.restore(); } catch (e2) { } }
+  if (lastErr && performance.now() - errT < 6000) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, cv.height - 26 * dpr, cv.width, 26 * dpr);
+    ctx.fillStyle = '#ffd'; ctx.font = `${12 * dpr}px sans-serif`; ctx.textBaseline = 'middle'; ctx.fillText('⚠ ' + lastErr, 8 * dpr, cv.height - 13 * dpr); ctx.restore();
+  }
 }
+function reportErr(e) { const m = String(e && (e.message || e)).slice(0, 120); if (m !== lastErr) console.error(e); lastErr = m; errT = performance.now(); }
 async function boot() {
   resize();
   requestAnimationFrame(frame);
@@ -1958,6 +1973,7 @@ async function boot() {
   load();
   G.scene = 'title';
 }
+for (const k of Object.keys(SFX)) if (typeof SFX[k] === 'function') { const f = SFX[k]; SFX[k] = function (...a) { try { return f.apply(SFX, a); } catch (e) { return undefined; } }; }
 window.addEventListener('load', boot);
 </script>
 <script>
