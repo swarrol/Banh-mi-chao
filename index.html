@@ -5,13 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bánh Mì Chảo">
+<meta name="theme-color" content="#20140d">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>Bánh Mì Chảo – Quán Nhỏ Sài Gòn</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
   html,body{margin:0;padding:0;height:100%;background:#20140d;overflow:hidden;
-    touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+    touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none;
     font-family:"Baloo 2","Segoe UI",Roboto,Arial,sans-serif}
   #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
     background:radial-gradient(ellipse at center,#3a2414 0%,#140b06 100%)}
@@ -1847,7 +1852,7 @@ function hitKitchen(pt) {
   return null;
 }
 function onDown(e) {
-  e.preventDefault();
+  if (e.preventDefault) e.preventDefault();
   SFX.init();
   const pt = toLogic(e); G.pointer = { ...pt, down: true };
   // nút ưu tiên
@@ -1909,10 +1914,20 @@ function onUp(e) {
       break;
   }
 }
-cv.addEventListener('pointerdown', onDown);
-window.addEventListener('pointermove', onMove);
-window.addEventListener('pointerup', onUp);
-window.addEventListener('pointercancel', () => { G.drag = null; G.pressBtn = null; });
+/* Cảm ứng: dùng touch events trực tiếp (ổn định cả khi mở từ "Thêm vào Màn hình chính" trên iPhone/Android),
+   chuột/bút: dùng pointer events */
+let lastTouch = 0;
+const tp = t => ({ clientX: t.clientX, clientY: t.clientY });
+cv.addEventListener('touchstart', e => { e.preventDefault(); lastTouch = Date.now(); const t = e.changedTouches[0]; if (t) onDown(tp(t)); }, { passive: false });
+cv.addEventListener('touchmove', e => { e.preventDefault(); lastTouch = Date.now(); const t = e.changedTouches[0]; if (t) onMove(tp(t)); }, { passive: false });
+cv.addEventListener('touchend', e => { e.preventDefault(); lastTouch = Date.now(); const t = e.changedTouches[0]; if (t) onUp(tp(t)); }, { passive: false });
+cv.addEventListener('touchcancel', () => { lastTouch = Date.now(); G.drag = null; G.pressBtn = null; });
+const isTouchPtr = e => e.pointerType === 'touch' || Date.now() - lastTouch < 800;
+cv.addEventListener('pointerdown', e => { if (!isTouchPtr(e)) onDown(e); });
+window.addEventListener('pointermove', e => { if (!isTouchPtr(e)) onMove(e); });
+window.addEventListener('pointerup', e => { if (!isTouchPtr(e)) onUp(e); });
+window.addEventListener('pointercancel', e => { if (!isTouchPtr(e)) { G.drag = null; G.pressBtn = null; } });
+document.addEventListener('gesturestart', e => e.preventDefault());
 cv.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('keydown', e => {
   if ((e.key === 'Escape' || e.key === 'p' || e.key === 'P') && (G.scene === 'counter' || G.scene === 'kitchen')) { G.paused = !G.paused; G.help = false; return; }
